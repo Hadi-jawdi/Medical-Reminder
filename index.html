@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>یادآور دوا</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1f3f8f">
+<link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f3f5fa;--card:#fff;--ink:#16213d;--mute:#5d6782;--lapis:#1f3f8f;--saffron:#e0a526;--line:#dde2ee;--done:#fdf3dc;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1424;--card:#172038;--ink:#e9edf7;--mute:#9aa5c2;--lapis:#7f9ef0;--saffron:#f0bd4f;--line:#26314f;--done:#2b2a1d;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.7 Vazirmatn,Tahoma,"Segoe UI",sans-serif;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+main{max-width:540px;margin:auto;padding:20px 16px}
+h1{font-weight:900;font-size:2rem;margin:0;color:var(--lapis)}
+.date{color:var(--mute);margin-bottom:8px}
+section{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;margin:16px 0}
+h2{font-size:1.1rem;margin:0 0 6px}
+.dose{display:flex;align-items:center;gap:14px;width:100%;padding:12px;margin:8px 0;border:2px solid var(--line);border-radius:14px;background:none;color:inherit;font:inherit;text-align:right;cursor:pointer}
+.dose.ok{background:var(--done);border-color:var(--saffron)}
+.ico{font-size:1.8rem}.t{font-weight:900;font-size:1.3rem;min-width:3.2em}
+.chk{margin-inline-start:auto;font-size:1.6rem}
+label{display:block;margin:10px 0 2px;color:var(--mute);font-size:.9rem}
+input{width:100%;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font:inherit}
+.b{background:var(--lapis);color:#fff;border:0;border-radius:12px;padding:10px 16px;font:inherit;font-weight:700;margin:10px 0 0 6px;cursor:pointer}
+.s{background:none;border:1px solid var(--line);color:var(--ink)}
+:focus-visible{outline:3px solid var(--saffron);outline-offset:2px}
+.med{display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid var(--line);padding:8px 0}
+.small{color:var(--mute);font-size:.88rem}
+footer{color:var(--mute);font-size:.85rem;text-align:center;padding:8px}
+</style>
+</head>
+<body>
+<main>
+<h1>یادآور دوا</h1>
+<div class="date" id="today"></div>
+<section><h2>دواهای امروز</h2><div id="list"></div></section>
+<section><h2>دواهای من</h2><div id="meds"></div>
+<button class="b" id="ics">افزودن به تقویم گوشی</button><button class="b s" id="notif">فعال‌کردن اعلان</button>
+<p class="small" id="msg"></p></section>
+<section><h2>افزودن دوا</h2>
+<label for="name">نام دوا</label><input id="name" placeholder="مثلاً Amoxicillin 500mg">
+<label for="note">طریقه مصرف</label><input id="note" placeholder="مثلاً یک کپسول بعد از غذا">
+<label for="times">ساعت‌ها (با کامه جدا کنید)</label><input id="times" value="08:00, 20:00" dir="ltr">
+<label for="days">چند روز؟ (۰ یعنی بدون پایان)</label><input id="days" type="number" min="0" value="7" dir="ltr">
+<button class="b" id="add">افزودن دوا</button></section>
+<footer>این برنامه فقط برای یادآوری است. دوا را همیشه مطابق هدایت داکتر یا دواساز خود مصرف کنید.</footer>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const fa=s=>String(s).replace(/\d/g,d=>'۰۱۲۳۴۵۶۷۸۹'[d]);
+const en=s=>String(s).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d));
+const iso=d=>d.toLocaleDateString('en-CA');
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const load=(k,f)=>{try{return JSON.parse(localStorage.getItem(k))??f}catch{return f}};
+const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{msg('ذخیره نشد؛ حافظه مرورگر در دسترس نیست.')}};
+const msg=t=>$('msg').textContent=t;
+const midnight=d=>{d=new Date(d);d.setHours(0,0,0,0);return d};
+const active=(m,day)=>{const n=Math.round((day-midnight(m.start+'T00:00'))/864e5);return n>=0&&(!m.days||n<m.days)};
+const icon=t=>{const h=+t.slice(0,2);return h<11?'🌅':h<16?'☀️':h<20?'🌇':'🌙'};
+let meds=load('meds',[]);
+
+function render(){
+  const now=new Date(),taken=load('taken:'+iso(now),[]);
+  $('today').textContent=new Intl.DateTimeFormat('fa-AF-u-ca-persian',{weekday:'long',day:'numeric',month:'long',year:'numeric'}).format(now);
+  const doses=meds.filter(m=>active(m,midnight(now))).flatMap(m=>m.times.map(t=>({m,t,id:m.id+'@'+t}))).sort((a,b)=>a.t.localeCompare(b.t));
+  $('list').innerHTML=doses.length?doses.map(x=>{const ok=taken.includes(x.id);return `<button class="dose ${ok?'ok':''}" data-id="${x.id}" aria-pressed="${ok}"><span class="ico">${icon(x.t)}</span><span class="t">${fa(x.t)}</span><span><b>${esc(x.m.name)}</b><br><span class="small">${esc(x.m.note)}</span></span><span class="chk">${ok?'✅':'⬜'}</span></button>`}).join(''):'<p class="small">برای امروز دوایی نیست. از بخش پایین دوا اضافه کنید.</p>';
+  $('meds').innerHTML=meds.length?meds.map(m=>`<div class="med"><div><b>${esc(m.name)}</b><div class="small">${fa(m.times.join('، '))}، ${m.days?fa(m.days)+' روز':'بدون پایان'}</div></div><button class="b s" data-del="${m.id}">حذف</button></div>`).join(''):'<p class="small">هنوز دوایی اضافه نشده است.</p>';
+}
+
+document.addEventListener('click',e=>{
+  const d=e.target.closest('[data-id]'),x=e.target.closest('[data-del]');
+  if(d){const k='taken:'+iso(new Date()),t=load(k,[]),i=t.indexOf(d.dataset.id);i<0?t.push(d.dataset.id):t.splice(i,1);save(k,t);render()}
+  if(x){if(!x.dataset.sure){x.dataset.sure=1;x.textContent='بلی، حذف شود';return}meds=meds.filter(m=>m.id!==x.dataset.del);save('meds',meds);render()}
+});
+
+$('add').onclick=()=>{
+  const name=$('name').value.trim(),times=[...new Set(en($('times').value).split(/[,،\s]+/).filter(t=>/^([01]?\d|2[0-3]):[0-5]\d$/.test(t)).map(t=>t.padStart(5,'0')))];
+  if(!name)return msg('نام دوا را بنویسید.');
+  if(!times.length)return msg('ساعت را مثل 08:00 بنویسید.');
+  meds.push({id:Date.now().toString(36),name,note:$('note').value.trim(),times,days:+en($('days').value)||0,start:iso(new Date())});
+  save('meds',meds);$('name').value=$('note').value='';msg('دوا اضافه شد.');render();
+};
+
+const ical=s=>String(s).replace(/[\\;,]/g,c=>'\\'+c).replace(/\n/g,'\\n');
+$('ics').onclick=()=>{
+  if(!meds.length)return msg('اول یک دوا اضافه کنید.');
+  const stamp=new Date().toISOString().replace(/[-:]/g,'').split('.')[0]+'Z';
+  let s='BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Nextcare.ai//Dawa Reminder//FA\r\n';
+  meds.forEach(m=>m.times.forEach(t=>{const hm=t.replace(':','');
+    s+=`BEGIN:VEVENT\r\nUID:${m.id}-${hm}@nextcare.ai\r\nDTSTAMP:${stamp}\r\nDTSTART:${m.start.replace(/-/g,'')}T${hm}00\r\nDURATION:PT15M\r\nRRULE:FREQ=DAILY${m.days?';COUNT='+m.days:''}\r\nSUMMARY:💊 ${ical(m.name)}\r\nDESCRIPTION:${ical(m.note)}\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:${ical(m.name)}\r\nTRIGGER:PT0M\r\nEND:VALARM\r\nEND:VEVENT\r\n`}));
+  s+='END:VCALENDAR\r\n';
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([s],{type:'text/calendar'}));a.download='dawa.ics';a.click();
+  msg('فایل تقویم ساخته شد. آن را باز کنید تا یادآورها به تقویم گوشی اضافه شوند.');
+};
+
+$('notif').onclick=async()=>{
+  if(!window.Notification)return msg('این مرورگر اعلان را پشتیبانی نمی‌کند. از تقویم گوشی استفاده کنید.');
+  msg(await Notification.requestPermission()==='granted'?'اعلان فعال شد. اعلان فقط وقتی برنامه باز است کار می‌کند.':'اجازه اعلان داده نشد.');
+};
+const sent=new Set();
+setInterval(async()=>{
+  render();
+  if(window.Notification?.permission!=='granted')return;
+  const n=new Date(),hm=n.toTimeString().slice(0,5);
+  for(const m of meds){const k=iso(n)+m.id+hm;
+    if(active(m,midnight(n))&&m.times.includes(hm)&&!sent.has(k)){sent.add(k);
+      const r=await navigator.serviceWorker?.getRegistration();const o={body:m.name+(m.note?' — '+m.note:''),icon:'icon-192.png'};
+      r?r.showNotification('وقت دوا',o):new Notification('وقت دوا',o)}}
+},20000);
+
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+render();
+</script>
+</body>
+</html>
